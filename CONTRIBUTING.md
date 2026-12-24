@@ -19,7 +19,7 @@ Do not hand-edit agent counts, rosters, or model assignments in documentation or
 
 Framework agents are part of the agentic-framework plugin and are distributed via the marketplace. This guide covers contribution to the repository. Changes you commit become part of the next plugin release.
 
-One thing to know before you open a session in a clone of this repository: the tracked root `.mcp.json` ships as the plugin's MCP server definitions, but inside the clone it is also a project-scope config, and project scope outranks both your user scope and the installed plugin — so the three servers you get while working here (context7, serena, code-review-graph) come from the working tree, not from the plugin you have installed.
+One thing to know before you open a session in a clone of this repository: the tracked root `.mcp.json` ships as the plugin's MCP server definitions, but inside the clone it is also a project-scope config, and project scope outranks your user scope. Against the installed plugin, Claude Code matches by command line or URL, not by name: of the three servers (context7, serena, code-review-graph), an entry that the working tree and the installed plugin define identically connects once, from the working tree, and an entry your branch changes starts beside the installed plugin's copy (the rule is from the Claude Code MCP documentation; measured at user scope on 2.1.358). On such a branch, switch the plugin's copy off in the `/mcp` panel.
 
 Follow these steps in order:
 

@@ -44,7 +44,7 @@ grep -Eq '^export CONTEXT7_API_KEY=.?[A-Za-z0-9_-]' ~/.bashrc 2>/dev/null && ech
 grep -Eq '^export CONTEXT7_API_KEY=.?[A-Za-z0-9_-]' ~/.bash_profile 2>/dev/null && echo 'present in ~/.bash_profile'; true
 ```
 
-If any check prints `set` or `present in`: **proceed to Step 7 (Summary)**. Report that CONTEXT7_API_KEY is configured, quoting the line the command printed. The commands above already return the masked form; do not run any other command that reads the value.
+If any check prints `set` or `present in`: **proceed to Step 7 (Summary)**. Report that CONTEXT7_API_KEY is configured, quoting the line the command printed. The commands above already return the masked form; do not run any other command that reads the value. One exception to skipping ahead: if the user says context7 calls fail with `Invalid API key`, the stored key is wrong, and `set` does not mean it works. Continue with Step 2 to replace it, or point to the undo block in Step 7 to remove it: context7 works without a key.
 
 If no check prints `set` or `present in`: proceed to Step 2.
 

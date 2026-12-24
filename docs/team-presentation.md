@@ -12,7 +12,7 @@
 | Who executes | You (copy/paste, run, verify) | The agent (edits files, runs commands, reads results) |
 | **Context** | Only what you paste; lost when the window overflows | Gathers its own: reads the repo, greps code, checks git history, fetches live docs |
 | Memory & state | Forgets everything between chats | Persistent: project rules (`CLAUDE.md`), memory files, session state |
-| Tool use | None (text in, text out) | Full toolbelt: filesystem, shell, git, web, MCP servers |
+| Tool use | None (text in, text out) | Full toolbelt: built-in file, shell, git and web tools, plus MCP servers |
 | Planning | Single-shot best guess | Decomposes the goal, tracks tasks, replans when a step fails |
 | Feedback loop | None — it can't see what happened | Observes tool output, self-corrects, iterates |
 | Autonomy | Human drives every step | Works unattended for minutes to hours; escalates only real decisions |
@@ -84,7 +84,7 @@ flowchart TD
     O["🎯 Objective"] --> R["Routing<br/>CLAUDE.md rules · /delegate · agent descriptions"]
     R --> S["Specialist agent — 1 of 21<br/>implements, tests, commits"]
     SK["📚 Skills<br/>procedural knowledge"] -.-> S
-    MCP["🔌 MCP servers<br/>code intel · live docs · web"] -.-> S
+    MCP["🔌 MCP servers<br/>code intel · live docs · code graph"] -.-> S
     S --> C1["code-review-gatekeeper<br/>quality review"]
     C1 -->|findings fixed| C2["peer-review-critic<br/>independent final review — read-only toward the code"]
     C2 --> GATE{"🚦 Stop gate<br/>review recorded?"}
