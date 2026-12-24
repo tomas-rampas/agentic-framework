@@ -5,7 +5,7 @@ model: sonnet
 disallowedTools: Agent, Artifact
 omitClaudeMd: true
 memory: user
-mcpServers: [serena, context7, filesystem, code-review-graph]
+mcpServers: [serena, context7, code-review-graph]
 effort: high
 color: yellow
 ---

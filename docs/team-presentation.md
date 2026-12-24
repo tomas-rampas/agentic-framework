@@ -352,7 +352,7 @@ See [README.md Migration section](README.md#migration-existing-local-clones) if 
 | Hooks | 9 hook scripts (6 .ps1/.sh implementation pairs, 3 sh-only) |
 | Skills | 11 loadable knowledge modules |
 | Commands | 13 management commands |
-| MCP servers | 6 (filesystem, context7, serena, sequential-thinking, fetch, code-review-graph) |
+| MCP servers | 3 (context7, serena, code-review-graph) |
 | Validator checks | 15, all derived at runtime |
 | Test suites | 10 automated suites under tests/ |
 | CI jobs | 4 (consistency, lint, hooks-macos, hooks-windows) |

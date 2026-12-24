@@ -19,8 +19,10 @@
     ~/.claude.json "mcpServers" block: missing servers are ADDED, existing
     definitions are NEVER overwritten (yours always wins, even with -Force).
     For each server: env entries containing ${...} placeholders are NOT baked
-    (the server inherits from your OS environment at launch); ${VAR:-default}
-    placeholders in args are expanded from the environment at install time
+    (the server inherits from your OS environment at launch); header entries
+    containing ${...} placeholders are NOT baked either (nothing is inherited,
+    so an HTTP server's user-scope copy runs without that header);
+    ${VAR:-default} placeholders in args are expanded from the environment at install time
     (servers with empty args after expansion are skipped with a warning).
     A timestamped backup is written before any change. -SkipMcp skips
     this step entirely.
@@ -119,13 +121,14 @@ function Expand-EnvPlaceholder([string]$s) {
     return $s
 }
 
-# Remove env entries that contain ${...} placeholders (never expand secrets/env vars).
-# If the env dict becomes empty after removal, drop the entire env key.
+# Remove env and headers entries that contain ${...} placeholders (never expand
+# secrets/env vars). If an env or headers dict becomes empty after removal, drop
+# the entire key.
 function Remove-EnvPlaceholders($node) {
     if ($node -is [System.Collections.IDictionary]) {
         $out = [ordered]@{}
         foreach ($k in $node.Keys) {
-            if ($k -eq 'env' -and $node[$k] -is [System.Collections.IDictionary]) {
+            if ($k -in 'env', 'headers' -and $node[$k] -is [System.Collections.IDictionary]) {
                 $filteredEnv = [ordered]@{}
                 foreach ($ek in $node[$k].Keys) {
                     $ev = [string]$node[$k][$ek]
@@ -145,7 +148,7 @@ function Remove-EnvPlaceholders($node) {
     if ($node -is [System.Management.Automation.PSCustomObject]) {
         $out = [ordered]@{}
         foreach ($p in $node.PSObject.Properties) {
-            if ($p.Name -eq 'env' -and $p.Value -is [System.Collections.IDictionary]) {
+            if ($p.Name -in 'env', 'headers' -and $p.Value -is [System.Collections.IDictionary]) {
                 $filteredEnv = [ordered]@{}
                 foreach ($ek in $p.Value.Keys) {
                     $ev = [string]$p.Value[$ek]
@@ -190,13 +193,11 @@ function Expand-ServerDef($node) {
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw 'git is required but was not found on PATH.'
 }
-foreach ($tool in @('jq', 'node', 'npx')) {
-    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-        Write-Warning "$tool not found on PATH ($tool is needed for the validation scripts / MCP servers)."
-    }
+if (-not (Get-Command jq -ErrorAction SilentlyContinue)) {
+    Write-Warning 'jq not found on PATH (jq is needed for the validation scripts).'
 }
 if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) {
-    Write-Warning 'uvx (uv) not found on PATH - the serena, fetch, and code-review-graph MCP servers will not start without it.'
+    Write-Warning 'uvx (uv) not found on PATH - the serena and code-review-graph MCP servers will not start without it.'
 }
 
 $summary = [ordered]@{}
@@ -315,16 +316,20 @@ if ($SkipMcp) {
         }
         $added = 0; $identical = 0; $kept = 0; $skipped = 0
         $envPlaceholderServers = @()
+        $headerPlaceholderServers = @()
         $addedNames = @(); $keptNames = @(); $identicalNames = @()
         foreach ($entry in $frameworkMcp.GetEnumerator()) {
             $name     = [string]$entry.Key
-            # Remove env entries containing placeholders BEFORE expansion
+            # Remove env/headers entries containing placeholders BEFORE expansion
             $filtered = Remove-EnvPlaceholders $entry.Value
             $resolved = Expand-ServerDef $filtered
 
-            # Track servers where env placeholders were removed
-            if ((Get-CanonJson $filtered) -ne (Get-CanonJson $entry.Value)) {
+            # Track servers where env or header placeholders were removed
+            if ((Get-CanonJson $filtered['env']) -ne (Get-CanonJson $entry.Value['env'])) {
                 $envPlaceholderServers += $name
+            }
+            if ((Get-CanonJson $filtered['headers']) -ne (Get-CanonJson $entry.Value['headers'])) {
+                $headerPlaceholderServers += $name
             }
 
             # Check for empty args after expansion
@@ -348,8 +353,8 @@ if ($SkipMcp) {
                 continue
             }
 
-            # Case-INSENSITIVE name match: a user's "Fetch" counts as the
-            # framework's "fetch" - never add a case-variant duplicate server.
+            # Case-INSENSITIVE name match: a user's "Serena" counts as the
+            # framework's "serena" - never add a case-variant duplicate server.
             $userKey = @($userConfig['mcpServers'].Keys) | Where-Object { [string]$_ -ieq $name } | Select-Object -First 1
             if ($null -eq $userKey) {
                 $userConfig['mcpServers'][$name] = $resolved
@@ -376,6 +381,12 @@ if ($SkipMcp) {
         # Report env placeholder removals once per affected server
         foreach ($srvName in $envPlaceholderServers) {
             Write-Host ("  $srvName`: env placeholders not baked — the server inherits from OS environment at launch")
+        }
+        # An HTTP server inherits no header from the environment: say so. Only the
+        # framework's context7 ships a header, hence the variable named here.
+        # A kept or skipped server was not written by this run, so claim nothing about it.
+        foreach ($srvName in @($headerPlaceholderServers | Where-Object { $_ -in $addedNames -or $_ -in $identicalNames })) {
+            Write-Host ("  $srvName`: header placeholders not baked — an HTTP server does not inherit headers from the OS environment, so this user-scope copy runs without a key; the plugin's own copy sends CONTEXT7_API_KEY")
         }
         if ($skipped -gt 0 -and $added -eq 0) {
             # Skipped servers without any additions - print warning but don't modify config
@@ -559,10 +570,11 @@ Write-Host '  - The core plugin now ships these same MCP servers in its own .mcp
 Write-Host '    Scope precedence is local > project > user > plugin, so the user-scope copies'
 Write-Host '    this installer merges shadow the plugin''s servers - delete them from'
 Write-Host '    ~/.claude.json to use the plugin''s copies, and run /agentic-framework:setup'
-Write-Host '    for the optional env vars (CONTEXT7_API_KEY, MCP_FS_ROOT).'
+Write-Host '    for the optional env vars (CONTEXT7_API_KEY).'
 Write-Host '  - Servers that have unresolved env variables in their args (defaults are'
 Write-Host '    session-runtime variables like ${CLAUDE_PROJECT_DIR}) are skipped; set the'
 Write-Host '    missing variables and re-run, or use the plugin pipeline for automated setup.'
-Write-Host '  - Env entries containing placeholders are never baked into mcpServers; servers'
-Write-Host '    inherit CONTEXT7_API_KEY, MCP_FS_ROOT, etc. from your OS environment at launch.'
+Write-Host '  - Env and header entries containing placeholders are never baked into mcpServers.'
+Write-Host '    Local servers inherit env vars from your OS environment at launch; HTTP servers'
+Write-Host '    do not inherit headers, so a user-scope context7 written by this installer runs without a key.'
 Write-Host '  - Restart any running Claude Code session to pick up new hooks and commands.'

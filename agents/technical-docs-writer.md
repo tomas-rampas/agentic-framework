@@ -5,7 +5,7 @@ model: haiku
 disallowedTools: Agent, Artifact
 omitClaudeMd: true
 memory: user
-mcpServers: [serena, context7, filesystem]
+mcpServers: [serena, context7]
 effort: medium
 color: slate
 ---
