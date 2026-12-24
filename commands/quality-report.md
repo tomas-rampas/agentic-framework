@@ -34,7 +34,7 @@ Validate core configuration files:
 - `${CLAUDE_PLUGIN_ROOT}/claude.json` — Parse JSON, verify the registry matches `${CLAUDE_PLUGIN_ROOT}/agents/`, check required fields
 - `${CLAUDE_PLUGIN_ROOT}/hooks/hooks.json` — Parse JSON, verify the hook registration block
 - `${CLAUDE_PLUGIN_ROOT}/settings.template.json` — Parse JSON, verify the recommended user settings (permissions block, `alwaysThinkingEnabled`)
-- `${CLAUDE_PLUGIN_ROOT}/.mcp.json` — Parse JSON, verify MCP server definitions (the six MCP servers bundled in the plugin)
+- `${CLAUDE_PLUGIN_ROOT}/.mcp.json` — Parse JSON, verify MCP server definitions (the three MCP servers bundled in the plugin: context7, serena, code-review-graph)
 
 ### 2. Agent Coverage
 

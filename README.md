@@ -15,7 +15,7 @@ This framework extends Claude Code CLI with:
 - **Persistent Agent Memory** — every agent keeps its own institutional knowledge across sessions and projects (`memory: user`, under `~/.claude/agent-memory/agentic-framework-<agent>/`), browsed, searched and pruned with `/agentic-framework:knowledge`
 - **Local Telemetry** — silent hooks record sessions, token usage and sub-agent invocations under `~/.claude/.state/telemetry/` (no network, pruned after 30 days); `/agentic-framework:metrics` reports usage, estimated cost and review outcomes
 - **Anti-Drift Consistency System** — dynamic validator, doc generator, and CI gate that keep the registry, docs, and filesystem in lockstep
-- **MCP Integration** — 6 MCP servers ship with the plugin, covering code intelligence, file operations, documentation lookup, structured reasoning, web fetching, and a persistent code-review knowledge graph
+- **MCP Integration** — 3 MCP servers ship with the plugin: context7 (documentation lookup), serena (code intelligence) and code-review-graph (a persistent code-review knowledge graph)
 
 ---
 
@@ -28,8 +28,8 @@ This framework extends Claude Code CLI with:
 | **PowerShell 7+ (`pwsh`)** | Windows: runs hooks and installer scripts (7.0+ for hooks, 7.3+ for installer); Linux/macOS: optional (hooks run as POSIX shell; pwsh needed only for the optional .ps1 test suites) |
 | **bash + jq** | Validation and doc-generation tooling (Git Bash works on Windows). **`jq` is a hard prerequisite of every POSIX hook**: on Linux/macOS, `sh` + `jq` + `git` plus the standard base utilities every GNU, BSD or busybox userland ships (`cat`, `tr`, `sed -E`, `grep -a -E`, `mktemp`, `find`, `wc`, `date` and the like) are the complete hook runtime — nothing else needed; the code-review push/PR gate parses its payload with `jq` and matches its command grammar with `tr`, `sed -E` and `grep -E`. If `jq` is missing on POSIX hosts, enforcement is disarmed — hooks fire without enforcing anything, including the peer-review Stop gate and the code-review gate; a failing or missing `tr` likewise disarms the code-review gate at any size, and a failing `sed` or `grep` disarms it for commands under its 64 KB size cap |
 | **gh + yq** | Command-line executor agents (bash-expert / powershell-expert): GitHub CLI queries and YAML processing; run `gh auth login` once. yq is mikefarah v4 |
-| **Node.js/npm** | Required: the plugin starts the filesystem, context7 and sequential-thinking MCP servers via `npx` |
-| **uv (`uvx`)** | Required: the plugin starts the serena, fetch and code-review-graph MCP servers via `uvx` |
+| **Node.js** | Not required to start the bundled MCP servers; Serena needs Node.js and npm for TypeScript/JavaScript projects and downloads its language server from npm |
+| **uv (`uvx`)** | Required: the plugin starts the serena and code-review-graph MCP servers via `uvx` |
 | **shellcheck** | Shell-script linting (optional, used by CI) |
 
 ### Install Claude Code CLI
@@ -50,27 +50,23 @@ claude --version
 
 ### MCP Servers
 
-Six MCP servers are included in the plugin. They connect automatically at session start once the plugin is enabled, with no approval prompt, and register as `plugin:agentic-framework:<server>`. Run `claude mcp list` to see them. To switch one off, use the `/mcp` panel, or add its scoped name — `plugin:agentic-framework:code-review-graph`, for example — under the project's entry in `~/.claude.json`, in that project's `disabledMcpServers` list (see **About code-review-graph** below for the exact shape; the list is per project, and the bare server name does not match).
+Three MCP servers are included in the plugin: context7, serena and code-review-graph. They connect automatically at session start once the plugin is enabled, with no approval prompt, and register as `plugin:agentic-framework:<server>`. Run `claude mcp list` to see them. To switch one off, use the `/mcp` panel, or add its scoped name — `plugin:agentic-framework:code-review-graph`, for example — under the project's entry in `~/.claude.json`, in that project's `disabledMcpServers` list (see **About code-review-graph** below for the exact shape; the list is per project, and the bare server name does not match).
 
-Both runtime environment variables below are optional; `/agentic-framework:setup` configures them for you. Set them globally via shell profile or system settings, or copy `.env.example` for placeholders:
+The one runtime environment variable below is optional; `/agentic-framework:setup` configures it for you. Set it globally via shell profile or system settings, or copy `.env.example` for placeholders:
 
 | Env Var | Purpose |
 |---------|---------|
-| `CONTEXT7_API_KEY` | API key for the context7 MCP server (optional) |
-| `MCP_FS_ROOT` | Root directory for the filesystem MCP server (defaults to the current project directory) |
+| `CONTEXT7_API_KEY` | API key for the context7 MCP server (optional). When set, the plugin sends it to `https://mcp.context7.com/mcp` as an `Authorization: Bearer` header; when unset, the server still connects and answers |
 
 **Servers included in the plugin:**
 
 | MCP Server | Purpose | Runtime |
 |------------|---------|---------|
-| **filesystem** | Enhanced file operations for large files and atomic updates | Node.js (`npx`) |
-| **context7** | External documentation and best practices lookup | Node.js (`npx`) |
+| **context7** | External documentation and best practices lookup | Hosted, HTTP (`https://mcp.context7.com/mcp`) |
 | **serena** | Semantic code intelligence and symbol operations | Python (`uvx`) |
-| **sequential-thinking** | Structured step-by-step reasoning for complex problem decomposition | Node.js (`npx`) |
-| **fetch** | Web content fetching and conversion for efficient page consumption | Python (`uvx`) |
 | **code-review-graph** | Persistent incremental code knowledge graph for reviews: change impact, dead code, execution flows, semantic search (after an initial graph build — see the note below) | Python (`uvx`) |
 
-The six launchers are unpinned: the manifest fixes no version, so new upstream code arrives without a plugin update. Measured 2026-09-18 on a warm cache: `npx` revalidates the package against the npm registry at every launch (filesystem, context7, sequential-thinking); `uvx` re-resolves the requirement at every launch and reuses its downloads when they are still the newest (fetch, code-review-graph); serena is different again — its source is a git URL with no ref, so each launch asks GitHub for the commit at the repository's default branch and runs that, an unreviewed push rather than a release. Whatever resolves is downloaded and executed with your user privileges before anyone has reviewed it, and a launch that cannot reach the registry or GitHub may fail. The controls this plugin documents that act before that code runs are not connecting the server (per-project `disabledMcpServers`, or the `/mcp` panel for later sessions) and a same-named server in your own user or project scope, which outranks the plugin's entry and is the supported way to run a version you pinned yourself; `CRG_TOOLS` and the `ask` rule for `apply_refactor_tool` (Installation step 3) narrow what a running server may do, not what it runs at launch. Cost note: serena is the bundle's session-start heavyweight (it boots language servers for the project) and code-review-graph is its per-request heavyweight (30 tools and about 37 KB of tool schema at 2.3.8, advertised to every session); if you don't use one of them, switch it off in the `/mcp` panel, or add its scoped name (`plugin:agentic-framework:<server>`) to that project's `disabledMcpServers` list in `~/.claude.json` — see **About code-review-graph** below for the exact shape. Do not edit the plugin cache's `.mcp.json` — `claude plugin update` overwrites it.
+context7 is a remote HTTP server: the plugin launches no local process for it. The two local launchers (serena, code-review-graph) are unpinned: the manifest fixes no version, so new upstream code arrives without a plugin update. Measured 2026-09-18 on a warm cache: `uvx` re-resolves the requirement at every launch and reuses its downloads when they are still the newest (code-review-graph); serena is different again — its source is a git URL with no ref, so each launch asks GitHub for the commit at the repository's default branch and runs that, an unreviewed push rather than a release. Whatever resolves is downloaded and executed with your user privileges before anyone has reviewed it, and a launch that cannot reach the registry or GitHub may fail. The controls this plugin documents that act before that code runs are not connecting the server (per-project `disabledMcpServers`, or the `/mcp` panel for later sessions) and a same-named server in your own user or project scope, which outranks the plugin's entry and is the supported way to run a version you pinned yourself; `CRG_TOOLS` and the `ask` rule for `apply_refactor_tool` (Installation step 3) narrow what a running server may do, not what it runs at launch. Cost note: serena is the bundle's session-start heavyweight (it boots language servers for the project) and code-review-graph is its per-request heavyweight (30 tools and about 37 KB of tool schema at 2.3.8, advertised to every session); if you don't use one of them, switch it off in the `/mcp` panel, or add its scoped name (`plugin:agentic-framework:<server>`) to that project's `disabledMcpServers` list in `~/.claude.json` — see **About code-review-graph** below for the exact shape. Do not edit the plugin cache's `.mcp.json` — `claude plugin update` overwrites it.
 
 serena is launched with `--project-from-cwd`, so it activates the repository Claude Code was started in and registers it in serena's global config (`~/.serena/serena_config.yml`) on first run, creating a `.serena/project.yml` file in the repo. Started outside a git repository, it logs a warning and starts with no project activated. Three consequences to know before you open a repository you did not write. First, activation is now automatic: serena reads the repository's own `.serena/project.yml` at server launch, before the first model turn and with no tool call in the transcript, and boots language servers for the project's languages (some language servers evaluate project build configuration). Second, that file may carry an `activation_command`, which serena executes with your privileges in the project root when — and only when — the project path matches `trusted_project_path_patterns` in `~/.serena/serena_config.yml`. Upstream ships that list empty, which makes a committed `activation_command` inert; keep it empty or narrow it to directories you own, and never set it to `**` on a machine where you clone other people's code. Third, serena's generated `.serena/.gitignore` covers only `/cache` and `/project.local.yml`, so `.serena/project.yml` and `.serena/memories/` show up as untracked files in your repository: commit them deliberately (they are meant to be shared) or ignore `.serena/` yourself. Inside a repository serena now runs in single-project mode: it does not expose `activate_project` or `get_current_config` (measured: 21 tools instead of 23), so an agent cannot switch to a different project root mid-session — a sibling worktree or a monorepo sub-project needs its own session. Outside a repository both tools are present. To opt out of automatic activation, define your own `serena` server in user or project scope without `--project-from-cwd`; it outranks the plugin's entry.
 
@@ -92,13 +88,27 @@ To keep the server but drop its write reach, set `CRG_TOOLS` in your environment
 
 Its tools return nothing until a graph exists — call `build_or_update_graph_tool` once, or run `uvx code-review-graph build` in the repo (the CLI and the server should run the same package version so they agree on the database schema; after an upgrade, run `uvx --refresh code-review-graph build` to realign them). The graph is written to `<repo>/.code-review-graph/` in every repository you point it at (the package gitignores that directory); `CRG_DATA_DIR` relocates it.
 
+**Sessions and sub-agents.** Sub-agents share their session's MCP connections; each Claude Code session starts its own set.
+
+### Removed servers and how to add them back
+
+6.0.0 removes `filesystem`, `sequential-thinking` and `fetch` from the bundle: measured on the maintainer's Windows host in December 2026, the 5.x bundle cost about 1,240 MB of memory in every session, and these three were called twice in 9,735 tool calls over four weeks. Claude Code's built-in Read, Grep, Glob and web tools cover what `filesystem` and `fetch` did.
+
+To get one back, add it at user scope. Replace `/path/to/directory` with a directory; the filesystem server requires a path argument. Under Claude Code that argument does not limit the server: Claude Code sends the session's directory as an MCP root, and the server uses that instead of the path argument. At user scope the server can read and write files in every project you open. The first two commands need Node.js (`npx`); the third needs `uv`. `npx -y` and `uvx` are unpinned here, so new upstream code runs with your user privileges in every project; add a version to the package name to pin it.
+
+```bash
+claude mcp add --scope user filesystem -- npx -y @modelcontextprotocol/server-filesystem /path/to/directory
+claude mcp add --scope user sequential-thinking -- npx -y @modelcontextprotocol/server-sequential-thinking
+claude mcp add --scope user fetch -- uvx mcp-server-fetch
+```
+
 ---
 
 ## Installation
 
 The framework is distributed as a single **Claude Code plugin** via the marketplace (no local cloning).
 
-Installing it does more than add agents. The plugin ships six MCP servers, and they connect automatically at session start with no approval prompt — including code-review-graph, whose `apply_refactor_tool` can write source files (read **About code-review-graph** above before you install). The six launchers and their dependency closures download from npm, PyPI and GitHub on the first run after a fresh install, a cleared `npm`/`uv` cache, or a new upstream release (for serena, a new commit on its default branch), and execute with your user privileges. You can switch any server off in the `/mcp` panel, or before the first session by adding its scoped name to that project's `disabledMcpServers` list in `~/.claude.json` (the **About code-review-graph** section above shows the exact shape).
+Installing it does more than add agents. The plugin ships three MCP servers, and they connect automatically at session start with no approval prompt — including code-review-graph, whose `apply_refactor_tool` can write source files (read **About code-review-graph** above before you install). The two local launchers (serena, code-review-graph) and their dependency closures download from PyPI and GitHub (for TypeScript/JavaScript projects, Serena also downloads its language server from npm) on the first run after a fresh install, a cleared `uv` cache, or a new upstream release (for serena, a new commit on its default branch), and execute with your user privileges. You can switch any server off in the `/mcp` panel, or before the first session by adding its scoped name to that project's `disabledMcpServers` list in `~/.claude.json` (the **About code-review-graph** section above shows the exact shape).
 
 ### 1. Install the Plugin
 
@@ -116,15 +126,14 @@ claude plugin install agentic-framework@agentic-framework
 
 ### 2. (Optional) Configure MCP Environment Variables
 
-The six MCP servers are already installed. Neither environment variable is required — the servers start without them. Inside a Claude Code session, run:
+The three MCP servers are already installed. The environment variable is not required — the servers connect without it. Inside a Claude Code session, run:
 
 ```
 /agentic-framework:setup
 ```
 
-It writes the two optional variables (see `.env.example` for placeholders):
-- `CONTEXT7_API_KEY` — optional, for the context7 MCP server; it runs keyless by default and a key only raises its rate limits
-- `MCP_FS_ROOT` — optional, filesystem server root (defaults to the current project directory)
+It writes the one optional variable (see `.env.example` for a placeholder):
+- `CONTEXT7_API_KEY` — optional, for the context7 MCP server; it runs keyless by default and a key only raises its rate limits. When set, it is sent to `https://mcp.context7.com/mcp` as a bearer header
 
 ### 3. Merge User Settings
 
@@ -143,7 +152,7 @@ The template's `permissions.ask` list includes `mcp__plugin_agentic-framework_co
 
 ### 4. Restart Claude Code
 
-Hooks load and the six MCP servers connect at session start:
+Hooks load and the three MCP servers connect at session start:
 ```bash
 # Restart any running Claude Code session
 claude
@@ -208,17 +217,25 @@ If you have this framework cloned into `~/.claude`, migrate to the plugin distri
 
 ### Updating the Plugin
 
-**Upgrading from 4.3.0 or earlier:** the six MCP servers used to live in a second, optional plugin. They are now part of `agentic-framework` itself, and the separate plugin is retired. If you installed it, uninstall it:
+**Upgrading from 5.x to 6.0.0 (breaking):**
+
+- The `filesystem`, `sequential-thinking` and `fetch` servers are no longer bundled, so their plugin tools are gone (see [Removed servers and how to add them back](#removed-servers-and-how-to-add-them-back)).
+- `context7` changes from a local `npx` process to a remote HTTP entry at `https://mcp.context7.com/mcp`. `CONTEXT7_API_KEY` stays optional.
+- `MCP_FS_ROOT` is no longer read by anything.
+- Node.js is no longer required to start the bundled MCP servers; `uv` still is. Serena needs Node.js and npm for TypeScript/JavaScript projects and downloads its language server from npm.
+
+**Upgrading from 4.3.0 or earlier:** the MCP servers used to live in a second, optional plugin. They are now part of `agentic-framework` itself, and the separate plugin is retired. If you installed it, uninstall it:
 
 ```
 /plugin uninstall agentic-framework-mcp@agentic-framework
 ```
 
-The same command works from the CLI, prefixed with `claude` instead of `/`. Leaving the retired plugin installed runs the same six servers twice, under two names.
+The same command works from the CLI, prefixed with `claude` instead of `/`. Leaving the retired plugin installed runs a second set of servers under other names.
 
 Check your own MCP configuration too. Scope precedence is local > project > user > plugin: when the same server name is defined in more than one place, Claude Code connects to it once, using the definition from the highest-precedence source. This cuts both ways.
 
 - A user-scope server in `~/.claude.json` with a name like `serena` or `context7` **shadows** the plugin's copy. Delete those entries to get the servers the plugin ships, or keep them deliberately: a same-named entry in your own user or project scope shadows the plugin's unpinned launcher, which is the supported way to run a version you pinned yourself.
+- A stdio `context7` at user scope (from the deprecated installer or added by hand) shadows the plugin's hosted entry: you keep running the local one until you remove it. `/agentic-framework:migrate-legacy` (with `-Apply -RemoveMcp`) removes the framework-shaped legacy copies of five servers: `filesystem`, `context7` (the stdio `npx` shape), `serena`, `sequential-thinking` and `fetch`. It does not remove a `code-review-graph` entry or an HTTP `context7` entry; delete those by hand. The `context7` entry that the deprecated installer (`scripts/install.ps1`) writes now holds only `type` and `url`; it shadows the plugin's entry too and runs without a key. The plugin never touches user-scope servers.
 - A cloned repository's project `.mcp.json` outranks the plugin, so a familiar name like `serena` in a project file can be an arbitrary command. Read a project's `.mcp.json` before approving it. This repository's own tracked root `.mcp.json` is exactly such a project-scope config inside a clone.
 
 <!-- intentional: pre-rename marketplace name; do not rename -->
@@ -251,7 +268,7 @@ claude plugin update agentic-framework@agentic-framework
 # Clean up environment variables (optional)
 # Windows PowerShell:
 [Environment]::SetEnvironmentVariable('CONTEXT7_API_KEY', $null, 'User')
-[Environment]::SetEnvironmentVariable('MCP_FS_ROOT', $null, 'User')
+[Environment]::SetEnvironmentVariable('MCP_FS_ROOT', $null, 'User')  # no longer used; clears a value set before 6.0.0
 
 # macOS/Linux: remove the export lines from ~/.zshrc, ~/.bashrc, or ~/.bash_profile
 # (see the setup command's "To undo" section for the exact lines to remove)
@@ -388,10 +405,10 @@ The framework distributes as one plugin:
 ├── CLAUDE.md                # Developing this plugin (carries the policy-inline marker; not the user's policy)
 ├── claude.json              # Agent registry (single source of truth for the tooling)
 ├── settings.template.json   # Recommended permissions + alwaysThinkingEnabled
-├── .mcp.json                # MCP server definitions (filesystem, context7, serena, sequential-thinking, fetch, code-review-graph)
+├── .mcp.json                # MCP server definitions (context7, serena, code-review-graph)
 ├── agents/                  # 21 agent definitions (.md with YAML frontmatter)
 ├── commands/                # 13 namespaced commands (delegate, spec, build, review-spec, log-triage, metrics, etc.)
-│   └── setup.md             # Configures the two MCP environment variables (both optional)
+│   └── setup.md             # Configures the optional Context7 API key
 ├── hooks/                   # Real hook scripts + hooks/hooks.json registration (peer-review Stop gate, push/PR gate, recorder, session context, delegation hint, model guard, telemetry)
 ├── skills/                  # Operational skills
 ├── scripts/                 # Validation, anti-drift consistency, doc-generation, and the global CLAUDE.md migration (migrate-global-claude-md.sh/.ps1, references in legacy-policy/)
@@ -417,7 +434,7 @@ The framework distributes as one plugin:
 | `/agentic-framework:agent-status` | Agent configuration status and health assessment |
 | `/agentic-framework:quality-report` | Quality metrics, trend analysis, and reporting |
 | `/agentic-framework:metrics` | Local usage telemetry: session count and duration, tokens by class with an estimated cost, sub-agent invocations by agent and tier, review approval rate and cycles, review outcomes per reviewer (APPROVED, CHANGES_REQUIRED, other) and the count of runs whose output tokens are a lower bound because no final usage line was seen — `last 7 days` (default), `last 30 days` or `all time` |
-| `/agentic-framework:setup` | Configure the two MCP environment variables, `CONTEXT7_API_KEY` and `MCP_FS_ROOT` (both optional) |
+| `/agentic-framework:setup` | Configure the optional `CONTEXT7_API_KEY` environment variable for the context7 MCP server |
 
 ## Analysis Commands
 
@@ -451,7 +468,7 @@ The framework ships operational skills in `skills/<name>/SKILL.md` (the layout C
 | **code-review** | Three-pass review of a PR, branch, or diff (architecture → logic → idioms) with the five-question evaluator, a Chesterton's Fence provenance check, and ICE-prefixed findings behind a summary-first report; `code-review-gatekeeper` applies it for the push/PR gate review |
 | **code-scaffolder** | Generate idiomatic project scaffolding for supported languages |
 | **code-scoring-loop** | Rubric-based score → rewrite → rescore loop for code diffs, scored by the specialist agents, before the review gates |
-| **dependency-checker** | Verify the toolchain the framework needs (git, jq, pwsh 7, node, uv) |
+| **dependency-checker** | Verify the toolchain the framework needs (git, jq, pwsh 7, uv) |
 | **git-workflow-assistant** | Guide branching, commit conventions, and PR workflows (incl. the peer-review gate) |
 | **hook-config-generator** | Guide for adding a new real hook (script + registration + tests) |
 | **knowledge** | Browse, search and prune the agents' persistent memories (`~/.claude/agent-memory/agentic-framework-<agent>/`, plus Serena project memories when present): by agent, topic or recency; keyword search; stale/duplicate/contradictory detection with suggested actions; detects orphaned memory directories (a bare agent name such as `peer-review-critic/` left by a legacy install is never loaded by the plugin agents, which read `agentic-framework-<agent>/`) and offers a per-file migration after secret, instruction and checkout checks |

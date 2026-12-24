@@ -104,7 +104,7 @@ with JWT issuing/validation + ASP.NET Core identity integration, tests in
   confirmation). The approved spec then becomes the source of truth above. Never
   skip the interview and write a spec from the objective line alone — an
   unasked-about spec launders ambiguity into requirements.
-- Use sequential thinking to break the objective into an ordered todo list. For
+- Break the objective into an ordered todo list. For
   each todo capture: behavior / acceptance criteria, files likely touched,
   dependencies, and the owning agent.
 - For non-trivial design, route architecture to `system-architect` first and
@@ -171,7 +171,7 @@ For each todo, in dependency order:
 **Parallelism:** parallelize sub-agents only for todos that are independent and
 touch disjoint files/state. Serialize anything that shares files or state.
 **Tooling:** use the appropriate MCP servers (symbol-aware edits, library docs,
-structured reasoning) where they help.
+code-graph queries) where they help.
 
 ## 4. Quality bar — zero tolerance
 Before any commit, all must pass clean:

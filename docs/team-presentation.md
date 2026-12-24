@@ -165,7 +165,7 @@ mindmap
 | `/agentic-framework:metrics` | Local usage telemetry: sessions, tokens and estimated cost, sub-agent invocations by agent and tier, review approval rate (last 7 days by default) |
 | `/agentic-framework:validate-hooks` | Hook registration parity check |
 | `/agentic-framework:migrate-legacy` | Migrate a local ~/.claude clone to the plugin distribution |
-| `/agentic-framework:setup` | Configure the bundled MCP servers' environment variables (Context7 API key, filesystem root) |
+| `/agentic-framework:setup` | Configure the optional Context7 API key for the bundled MCP servers |
 | `/agentic-framework:log-triage` | Triage large log files locally: detect formats, fingerprint recurring issues, assess severity, suggest fixes, export JSON/SARIF/HTML/Markdown/CSV/NDJSON |
 
 ### 3.3 Hooks — the enforcement layer (9)
@@ -254,37 +254,34 @@ Loaded on demand when a task matches. An agent is *someone to delegate to*; a sk
 | code-review | Review a PR, branch or diff in three ordered passes (architecture → logic → idioms) with the five-question evaluator, a Chesterton's Fence provenance check, and ICE-prefixed findings under a summary-first report |
 | code-scaffolder | Bootstrap idiomatic projects per language |
 | code-scoring-loop | Score a code diff via the specialist agents, rewrite the weakest parts, rescore until it plateaus — before, never instead of, the review gates |
-| dependency-checker | Verify the toolchain (git, jq, pwsh 7, node, uv) |
+| dependency-checker | Verify the toolchain (git, jq, pwsh 7, uv) |
 | git-workflow-assistant | Branch/commit/PR flow, incl. working *with* the Stop gate |
 | hook-config-generator | Add a new real hook (script → registration → tests) |
 | knowledge | Browse, search and prune the agents' persistent memories (`~/.claude/agent-memory/`), with a confirm-before-delete prune report |
 | refactoring-advisor | Spot code smells, prioritize refactorings |
 | self-scoring-loop | Rubric-score a non-code deliverable, rewrite the weakest parts, rescore until it plateaus |
 
-### 3.5 MCP servers — senses and instruments (6)
+### 3.5 MCP servers — senses and instruments (3)
 
 MCP (Model Context Protocol) = the open standard for plugging external tools into the model.
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"background": "transparent", "lineColor": "#898781", "textColor": "#0b0b0b"}}}%%
 block-beta
-    columns 6
-    C["Claude Code session — one MCP protocol, six instruments"]:6
-    space:6
-    FS["filesystem<br/>bulk & atomic file ops<br/>Node · npx"] C7["context7<br/>live library docs<br/>Node · npx"] SE["serena<br/>semantic code intel<br/>Python · uvx"] ST["sequential-thinking<br/>stepwise reasoning<br/>Node · npx"] FE["fetch<br/>web → markdown<br/>Python · uvx"] CR["code-review-graph<br/>code knowledge graph<br/>Python · uvx"]
-    C --> FS
+    columns 3
+    C["Claude Code session — one MCP protocol, three instruments"]:3
+    space:3
+    C7["context7<br/>live library docs<br/>hosted · HTTP"] SE["serena<br/>semantic code intel<br/>Python · uvx"] CR["code-review-graph<br/>code knowledge graph<br/>Python · uvx"]
     C --> C7
     C --> SE
-    C --> ST
-    C --> FE
     C --> CR
     classDef hub fill:#cde2fb,stroke:#2a78d6,color:#0b0b0b
     classDef srv fill:#ddd8f3,stroke:#4a3aa7,color:#0b0b0b
     class C hub
-    class FS,C7,SE,ST,FE,CR srv
+    class C7,SE,CR srv
 ```
 
-`context7` beats training-data recall with current docs; `serena` gives LSP-grade navigation instead of text grep; `sequential-thinking` scaffolds explicit reasoning chains for hard problems; `fetch` turns web pages into clean markdown; `code-review-graph` keeps a persistent, incrementally updated graph of the codebase so reviews can query change impact, dead code and execution flows.
+`context7` beats training-data recall with current docs; `serena` gives LSP-grade navigation instead of text grep; `code-review-graph` keeps a persistent, incrementally updated graph of the codebase so reviews can query change impact, dead code and execution flows.
 
 ### 3.6 Anti-drift consistency system — the immune system
 
@@ -331,12 +328,12 @@ sequenceDiagram
 
 The framework policy (agent table, routing, model tiering, gate order) reaches every session through the `SessionStart` hook; nothing needs copying into `~/.claude/CLAUDE.md`. If an earlier version put the framework block there, remove it once with `scripts/migrate-global-claude-md.sh` (or `.ps1`); see [README.md](../README.md#policy-delivery-and-the-claudemd-marker).
 
-The six MCP servers are part of the plugin and connect at session start. To set their two optional environment variables:
+The three MCP servers are part of the plugin and connect at session start. To set the one optional environment variable, the Context7 API key:
 ```
 /agentic-framework:setup
 ```
 
-**Prerequisites:** Claude Code CLI, git, bash + jq (jq is a hard prerequisite of every POSIX hook: each one, the code-review push/PR gate included, parses its payload with it, and the gate matches its grammar with the base utilities `tr`, `sed -E` and `grep -a -E`, present on GNU, BSD and busybox; without jq the gate is disarmed, a failing or missing `tr` disarms it at any size, and a failing or missing `sed` or `grep` disarms it for commands under its 64 KB size cap); PowerShell 7 (Windows only; Linux/macOS optional); Node/npx and uv, which the plugin's MCP servers need to start.
+**Prerequisites:** Claude Code CLI, git, bash + jq (jq is a hard prerequisite of every POSIX hook: each one, the code-review push/PR gate included, parses its payload with it, and the gate matches its grammar with the base utilities `tr`, `sed -E` and `grep -a -E`, present on GNU, BSD and busybox; without jq the gate is disarmed, a failing or missing `tr` disarms it at any size, and a failing or missing `sed` or `grep` disarms it for commands under its 64 KB size cap); PowerShell 7 (Windows only; Linux/macOS optional); uv, which the plugin's two local MCP servers need to start (Node.js is not required to start the bundled MCP servers; Serena needs Node.js and npm for TypeScript/JavaScript projects and downloads its language server from npm).
 
 **Legacy installation (pre-4.0, historical reference):**
 See [README.md Migration section](README.md#migration-existing-local-clones) if you have an existing local clone to migrate.
