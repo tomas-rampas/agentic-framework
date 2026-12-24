@@ -200,6 +200,7 @@ Set-Content (Join-Path $fixture '.mcp.json') -Value @'
 {"mcpServers":{
   "rooted":{"command":"rooted-mcp","args":["serve","${AF_TEST_ROOT:-${CLAUDE_PROJECT_DIR}}"]},
   "plain":{"command":"plain-mcp","args":["serve"],"env":{"AF_LITERAL":"literal","AF_FROM_ENV":"${CONTEXT7_API_KEY:-}"}},
+  "dotted":{"command":"dotted-mcp","args":["-y","af-fixture-pkg","${AF_TEST_DOT:-.}"]},
   "remote":{"type":"http","url":"https://example.invalid/mcp","headers":{"X-Lit":"literal","Authorization":"Bearer ${CONTEXT7_API_KEY:-}"}}
 }}
 '@
@@ -207,6 +208,8 @@ $fixtureInstaller = Join-Path $fixture 'scripts' 'install.ps1'
 $env:CLAUDE_PROJECT_DIR = $null   # the placeholder's default must be unresolvable
 
 $env:AF_TEST_ROOT = $null
+$previousTestDot = $env:AF_TEST_DOT
+$env:AF_TEST_DOT = $null   # "dotted" then falls back to its session-relative default
 Remove-Item -Force $claudeJson -ErrorAction SilentlyContinue
 $r = Invoke-Installer -Script $fixtureInstaller
 $raw = Get-Content $claudeJson -Raw
@@ -217,15 +220,23 @@ Assert 'warning message names the unresolved variable' ($r.Out -match 'AF_TEST_R
 Assert 'other server added' ($cfg['mcpServers'].Contains('plain'))
 Assert 'env placeholder entry dropped, literal entry kept' ((@($cfg['mcpServers']['plain']['env'].Keys) -join ',') -ceq 'AF_LITERAL' -and $raw -notmatch $sentinel -and $r.Out -match 'plain: env placeholders not baked')
 Assert 'literal header kept, placeholder header dropped' ($cfg['mcpServers'].Contains('remote') -and (@($cfg['mcpServers']['remote']['headers'].Keys) -join ',') -ceq 'X-Lit' -and $cfg['mcpServers']['remote']['headers']['X-Lit'] -ceq 'literal' -and $raw -notmatch $sentinel)
+Assert 'session-relative default: server skipped (AF_TEST_DOT unset)' (-not $cfg['mcpServers'].Contains('dotted') -and $r.Out -match 'dotted.*skipped')
+Assert 'session-relative default: warning names AF_TEST_DOT' ($r.Out -match 'AF_TEST_DOT is not set')
+# A session-relative default (.) must never be baked into user scope: it would follow the user into every directory
+Assert 'no server in user scope has a bare . argument (session-relative default not baked)' (@($cfg['mcpServers'].Values | Where-Object { @($_['args']) -contains '.' }).Count -eq 0)
 
 $env:AF_TEST_ROOT = Join-Path $workRoot 'test-root'
+$env:AF_TEST_DOT  = $sandboxDir
 Remove-Item -Force $claudeJson
 $r = Invoke-Installer -Script $fixtureInstaller
 $cfg = Get-Content $claudeJson -Raw | ConvertFrom-Json -AsHashtable
 Assert 'exits 0 with AF_TEST_ROOT set' ($r.Code -eq 0)
 Assert 'server added' ($r.Out -match 'rooted\s+added' -and $cfg['mcpServers'].Contains('rooted'))
 Assert 'server args carry the root path' (@($cfg['mcpServers']['rooted']['args'])[-1] -ceq $env:AF_TEST_ROOT)
+Assert 'session-relative default: server added (AF_TEST_DOT set)' ($r.Out -match 'dotted\s+added' -and $cfg['mcpServers'].Contains('dotted'))
+Assert 'session-relative default: last arg is the AF_TEST_DOT value' (@($cfg['mcpServers']['dotted']['args'])[-1] -ceq $env:AF_TEST_DOT)
 $env:AF_TEST_ROOT = $null
+$env:AF_TEST_DOT  = $previousTestDot
 
 Write-Host "resilience"
 

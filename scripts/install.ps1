@@ -23,7 +23,9 @@
     containing ${...} placeholders are NOT baked either (nothing is inherited,
     so an HTTP server's user-scope copy runs without that header);
     ${VAR:-default} placeholders in args are expanded from the environment at install time
-    (servers with empty args after expansion are skipped with a warning).
+    (servers with empty args after expansion are skipped with a warning; a
+    session-relative default such as "." for an unset variable counts as
+    empty, so such a server is skipped unless its variable is set).
     A timestamped backup is written before any change. -SkipMcp skips
     this step entirely.
   - Reports whether ~/.claude is a git clone of this framework and, if so,
@@ -104,16 +106,24 @@ function Get-CanonJson($node) {
 }
 
 # Expand ${VAR} / ${VAR:-default} from the current environment (the syntax the
-# repo's .mcp.json uses), supporting nested defaults like ${VAR1:-${VAR2}}.
-# Expands innermost-first via repeated passes until no placeholders remain (max 10 iterations).
+# repo's .mcp.json uses). Nested defaults like ${VAR1:-${VAR2}} also work: it
+# expands innermost-first via repeated passes until no placeholders remain (max 10 iterations).
 # Applied at install time so the merged user-scope definition is self-contained.
+# A session-relative default (., .., ./... or ..\...) for an unset variable means "whatever
+# directory the session starts in". Baked into the user-scope ~/.claude.json it
+# would follow the user into every directory and shadow the plugin's copy, so it
+# is treated as unresolved: it expands to an empty string, and the caller skips the
+# server when the placeholder was the whole argument.
 function Expand-EnvPlaceholder([string]$s) {
     $maxIterations = 10
     for ($i = 0; $i -lt $maxIterations; $i++) {
         $result = [regex]::Replace($s, '\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^${}]*))?\}', {
             param($m)
             $v = [Environment]::GetEnvironmentVariable($m.Groups[1].Value)
-            if ($null -ne $v -and $v -ne '') { $v } else { $m.Groups[2].Value ?? '' }
+            if ($null -ne $v -and $v -ne '') { return $v }
+            $default = $m.Groups[2].Value
+            if ($default -match '^\.\.?([\\/].*)?$') { return '' }
+            $default
         })
         if ($result -eq $s) { break }  # No more replacements - done
         $s = $result
@@ -432,7 +442,7 @@ if ($SkipMcp) {
                         }
                     }
                     $varToSet = if ($emptyArgVar) { $emptyArgVar } else { 'MISSING_VAR' }
-                    Write-Host "    $name skipped: $varToSet is not set (its default is a session-runtime variable, unavailable at install time) — set $varToSet and re-run, or use the plugin pipeline"
+                    Write-Host "    $name skipped: $varToSet is not set (no usable install-time value) — set $varToSet and re-run, or use the plugin pipeline"
                 }
             }
             Write-Host ""
@@ -480,7 +490,7 @@ if ($SkipMcp) {
                             }
                         }
                         $varToSet = if ($emptyArgVar) { $emptyArgVar } else { 'MISSING_VAR' }
-                        Write-Host "    $name skipped: $varToSet is not set (its default is a session-runtime variable, unavailable at install time) — set $varToSet and re-run, or use the plugin pipeline"
+                        Write-Host "    $name skipped: $varToSet is not set (no usable install-time value) — set $varToSet and re-run, or use the plugin pipeline"
                     }
                 }
                 Write-Host ""
@@ -572,9 +582,9 @@ Write-Host '    They have the same command line or URL, so the user-scope copies
 Write-Host '    this installer merges shadow the plugin''s servers - delete them from'
 Write-Host '    ~/.claude.json to use the plugin''s copies, and run /agentic-framework:setup'
 Write-Host '    for the optional env vars (CONTEXT7_API_KEY).'
-Write-Host '  - Servers that have unresolved env variables in their args (defaults are'
-Write-Host '    session-runtime variables like ${CLAUDE_PROJECT_DIR}) are skipped; set the'
-Write-Host '    missing variables and re-run, or use the plugin pipeline for automated setup.'
+Write-Host '  - Servers whose args have unresolved env variables (a session-relative'
+Write-Host '    default such as "." counts as unresolved) are skipped; set the missing'
+Write-Host '    variables and re-run, or use the plugin pipeline for automated setup.'
 Write-Host '  - Env and header entries containing placeholders are never baked into mcpServers.'
 Write-Host '    Local servers inherit env vars from your OS environment at launch; HTTP servers'
 Write-Host '    do not inherit headers, so a user-scope context7 written by this installer runs without a key.'
