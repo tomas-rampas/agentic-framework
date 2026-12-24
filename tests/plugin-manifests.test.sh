@@ -93,13 +93,16 @@ _context7_auth_is_placeholder() {
 }
 
 # --- shared predicate: no nested ${...} in a launcher (REQ-006) -------------
-# Used by Assertion 14c and its RED-23 fixture. Claude Code expands
+# Used by Assertion 14c and its RED-23 and RED-24 fixtures. Claude Code expands
 # ${VAR:-default} in a project-scope .mcp.json but stops the default at the
 # first "}", so "${A:-${B}}" reaches the server as a path with a stray "}" and
 # the server fails to connect. The pattern finds a "${" that opens while an
-# earlier "${" is still unclosed. It covers .args, .command and string .env
-# values, and prints one "<server>: <value>" line per hit (nothing when clean).
-readonly MANIFEST_NESTED_DEFAULT_FILTER='.mcpServers | to_entries[] | .key as $srv | ((.value.args // []) + [.value.command // empty] + ((.value.env // {}) | map(.))) | .[] | select(type == "string" and test("\\$\\{[^}]*\\$\\{")) | "\($srv): \(.)"'
+# earlier "${" is still unclosed. It covers .args, .command, .url and string
+# .env and .headers values, and prints one "<server>: <value>" line per hit
+# (nothing when clean). .url and .headers are the fields of an HTTP entry,
+# which the manifest has held since 6.0.0; that a nested default is cut short
+# there the same way is assumed from the shared expansion, not probed.
+readonly MANIFEST_NESTED_DEFAULT_FILTER='.mcpServers | to_entries[] | .key as $srv | ((.value.args // []) + [.value.command // empty] + [.value.url // empty] + ((.value.env // {}) | map(.)) + ((.value.headers // {}) | map(.))) | .[] | select(type == "string" and test("\\$\\{[^}]*\\$\\{")) | "\($srv): \(.)"'
 
 # Track every temp dir we create so the global trap can sweep them even if a
 # case dies unexpectedly. The real tree never appears in here.
@@ -1086,6 +1089,43 @@ section "[RED-23] Fixture: nest \${...} inside a code-review-graph argument (sho
   fi
 
   rm -rf "$copy"
+}
+
+# ===========================================================================
+# RED PATH CASE 24: Nest a default inside the context7 header, then its url
+#                   (should be reported by Assertion 14c's real filter)
+# An HTTP entry has no args and no env: its placeholders sit in headers and
+# url, so the filter has to read those fields too.
+# ===========================================================================
+section "[RED-24] Fixture: nest \${...} inside the context7 header and url (should fail nested-default check)"
+{
+  for field in headers url; do
+    copy="$(make_copy)"
+    _verify_copy "$copy"
+    tmp_json="$(mktemp)"
+    if [[ "$field" == headers ]]; then
+      jq '.mcpServers.context7.headers.Authorization = "Bearer ${AF_FIXTURE_KEY:-${AF_FIXTURE_FALLBACK}}"' "$copy/.mcp.json" > "$tmp_json" && mv "$tmp_json" "$copy/.mcp.json"
+      want='context7: Bearer ${AF_FIXTURE_KEY:-${AF_FIXTURE_FALLBACK}}'
+    else
+      jq '.mcpServers.context7.url = "${AF_FIXTURE_URL:-${AF_FIXTURE_FALLBACK}}"' "$copy/.mcp.json" > "$tmp_json" && mv "$tmp_json" "$copy/.mcp.json"
+      want='context7: ${AF_FIXTURE_URL:-${AF_FIXTURE_FALLBACK}}'
+    fi
+
+    jq_ok=1
+    out="$(jq -r "$MANIFEST_NESTED_DEFAULT_FILTER" "$copy/.mcp.json" 2>&1)" || {
+      _fail "RED-24: fixture: nested default in the context7 $field should fail the nested-default check" "jq error: $out"
+      jq_ok=0
+    }
+    if (( jq_ok )); then
+      if [[ "$out" == "$want"* ]]; then
+        _pass "RED-24: fixture: nested default in the context7 $field correctly fails the nested-default check"
+      else
+        _fail "RED-24: fixture: nested default in the context7 $field should fail the nested-default check" "violations: $out"
+      fi
+    fi
+
+    rm -rf "$copy"
+  done
 }
 
 # ===========================================================================
