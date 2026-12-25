@@ -7,7 +7,7 @@ This repository has been audited for sensitive information exposure. **No hardco
 ## Audit Scope
 
 - **Configuration files**: `claude.json`, `settings.template.json`, `hooks/hooks.json`, `.env.example`
-- **MCP server configuration**: `.mcp.json` at the plugin root (shipped in the agentic-framework plugin)
+- **MCP server configuration**: `.mcp.json` at the plugin root (shipped in the agentic-framework plugin); three servers: context7 (remote HTTP), serena and code-review-graph (local, launched through `uvx`)
 - **Scripts**: `scripts/*.sh`, `scripts/*.ps1`, `hooks/*.ps1`, `security-check.sh`
 - **Documentation**: README, CLAUDE.md, CONTRIBUTING.md, agents, commands, skills
 - **Version control**: `.gitignore` coverage of local/secret files
@@ -27,12 +27,12 @@ Searched for common patterns:
 
 ### Security Practices In Place
 
-1. **Environment variable parameterization** — secrets are consumed via `${VAR}` expansion at runtime, never committed. Example: the plugin's root `.mcp.json` wires `"CONTEXT7_API_KEY": "${CONTEXT7_API_KEY:-}"` from the environment at server launch.
+1. **Environment variable parameterization** — secrets are consumed via `${VAR}` expansion at runtime, never committed. Example: the plugin's root `.mcp.json` sets the context7 header `Authorization: Bearer ${CONTEXT7_API_KEY:-}` from the environment. The plugin sends the Context7 key off the machine only as that header, to `https://mcp.context7.com/mcp`. Option C of `/agentic-framework:setup`, if the user chooses it, also passes the key through the conversation. The key still reaches the two unpinned local launchers: the local servers `serena` and `code-review-graph` inherit the session's environment, `CONTEXT7_API_KEY` included when it is set (measured with a stub server: Claude Code passed the variable to a stdio child).
 2. **`.env` management** — only `.env.example` (placeholders) is committed; `.env` is gitignored.
 3. **`.gitignore` exclusions** — `/settings.json`, `/settings.local.json`, `/.credentials.json`, `/.env`, and local state directories are excluded from tracking.
 4. **Secret scanning script** — `security-check.sh` scans the tree for credential patterns (AWS keys `AKIA[0-9A-Z]{16}`, GitHub tokens `ghp_…`, private key blocks, generic API-key assignments).
 5. **Constrained permissions template** — `settings.template.json` defines the allowed tool surface for Claude Code sessions. The GitHub CLI is tiered: read-only `gh` subcommands (repo/pr/issue/run view, list, diff, checks) are auto-allowed; state-changing ones (`gh api`, pr create/merge, issue edit, workflow run) and `gh auth status` (its `--show-token` flag prints the live credential) require confirmation; credential-exposing, persistence-capable, or destructive ones are denied outright (`gh auth token`, `gh repo delete`, `gh release delete`, `gh secret set`, `gh extension install/upgrade`, `gh alias set/delete/import`, `gh config set`, `gh auth refresh/logout`). Known residual: allow-tier patterns are prefix matches, so an approved read can be pointed at another repository via `--repo` — closing this requires a scoped PAT or an argument-validating PreToolUse hook.
-6. **MCP server secrets** — runtime references (e.g., `${CONTEXT7_API_KEY}` in the plugin's root `.mcp.json`) are never expanded by the installer; placeholders resolve at server launch time from the live environment.
+6. **MCP server secrets** — runtime references (e.g., `${CONTEXT7_API_KEY}` in the plugin's root `.mcp.json`) are never expanded by the installer; placeholders resolve when Claude Code loads the server definition, from the live environment. The deprecated installer writes no header into its user-scope `context7` entry, so no placeholder or key is stored in `~/.claude.json` by it.
 
 ## Recommendations
 

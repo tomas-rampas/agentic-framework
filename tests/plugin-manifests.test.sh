@@ -43,7 +43,7 @@ TESTS_FAIL=0
 
 # --- shared predicate: a launcher arg that carries a version specifier -----
 # Used by Assertion 14a and its RED-20 fixture. Deliberately checks .args
-# only, not .command (commands are bare npx/uvx today). Catches PEP 440 /
+# only, not .command (commands are bare uvx today). Catches PEP 440 /
 # npm range operators (==, ~=, !=, <, >) and any "@<something>" that follows
 # a name character: npm dist-tags (@next, @latest), semver (@3.2.5, @v1.7.0)
 # and git refs (@<sha>, @<tag>, with or without a #fragment). A scoped npm
@@ -83,14 +83,26 @@ _serena_shape_violations() {
   fi
 }
 
+# --- shared predicate: context7 Authorization header is the placeholder -------
+# Used by Assertion 13 and its RED-10 fixture. Returns 0 only for the literal,
+# unexpanded placeholder; any baked-in value fails.
+_context7_auth_is_placeholder() {
+  local actual
+  actual="$(jq -r '.mcpServers.context7.headers.Authorization' "$1" | tr -d '\r')"
+  [[ "$actual" == 'Bearer ${CONTEXT7_API_KEY:-}' ]]
+}
+
 # --- shared predicate: no nested ${...} in a launcher (REQ-006) -------------
-# Used by Assertion 14c and its RED-23 fixture. Claude Code expands
+# Used by Assertion 14c and its RED-23 and RED-24 fixtures. Claude Code expands
 # ${VAR:-default} in a project-scope .mcp.json but stops the default at the
 # first "}", so "${A:-${B}}" reaches the server as a path with a stray "}" and
 # the server fails to connect. The pattern finds a "${" that opens while an
-# earlier "${" is still unclosed. It covers .args, .command and string .env
-# values, and prints one "<server>: <value>" line per hit (nothing when clean).
-readonly MANIFEST_NESTED_DEFAULT_FILTER='.mcpServers | to_entries[] | .key as $srv | ((.value.args // []) + [.value.command // empty] + ((.value.env // {}) | map(.))) | .[] | select(type == "string" and test("\\$\\{[^}]*\\$\\{")) | "\($srv): \(.)"'
+# earlier "${" is still unclosed. It covers .args, .command, .url and string
+# .env and .headers values, and prints one "<server>: <value>" line per hit
+# (nothing when clean). .url and .headers are the fields of an HTTP entry,
+# which the manifest has held since 5.3.0; that a nested default is cut short
+# there the same way is assumed from the shared expansion, not probed.
+readonly MANIFEST_NESTED_DEFAULT_FILTER='.mcpServers | to_entries[] | .key as $srv | ((.value.args // []) + [.value.command // empty] + [.value.url // empty] + ((.value.env // {}) | map(.)) + ((.value.headers // {}) | map(.))) | .[] | select(type == "string" and test("\\$\\{[^}]*\\$\\{")) | "\($srv): \(.)"'
 
 # Track every temp dir we create so the global trap can sweep them even if a
 # case dies unexpectedly. The real tree never appears in here.
@@ -543,41 +555,53 @@ export FRAMEWORK_ROOT
   fi
 }
 
-# --- Assertion 11: .mcp.json has exactly 6 server keys ---
+# --- Assertion 11: .mcp.json has exactly 3 server keys ---
 {
   count="$(jq '.mcpServers | keys | length' "$copy/.mcp.json")"
-  if [[ "$count" -eq 6 ]]; then
-    _pass ".mcp.json has exactly 6 mcpServers keys"
+  if [[ "$count" -eq 3 ]]; then
+    _pass ".mcp.json has exactly 3 mcpServers keys"
   else
-    _fail ".mcp.json has exactly 6 mcpServers keys" "found $count keys"
+    _fail ".mcp.json has exactly 3 mcpServers keys" "found $count keys"
   fi
 }
 
-# --- Assertion 12: .mcp.json has the expected 6 servers ---
+# --- Assertion 12: .mcp.json has the expected 3 servers ---
 {
   # Extract and sort actual servers, removing carriage returns
   actual_sorted="$(jq -r '.mcpServers | keys[]' "$copy/.mcp.json" | tr -d '\r' | LC_ALL=C sort)"
 
   # Define expected servers
-  expected_sorted="$(printf '%s\n' "code-review-graph" "context7" "fetch" "filesystem" "sequential-thinking" "serena" | LC_ALL=C sort)"
+  expected_sorted="$(printf '%s\n' "code-review-graph" "context7" "serena" | LC_ALL=C sort)"
 
   # Do line-by-line comparison using comm (only show lines in actual but not expected or vice versa)
   diff_lines="$(comm -3 <(printf '%s' "$expected_sorted") <(printf '%s' "$actual_sorted") | grep -c . || true)"
 
   if [[ "$diff_lines" -eq 0 ]]; then
-    _pass ".mcp.json has exactly the expected 6 servers"
+    _pass ".mcp.json has exactly the expected 3 servers"
   else
     _fail ".mcp.json server keys" "expected: $expected_sorted, got: $actual_sorted"
   fi
 }
 
-# --- Assertion 13: context7 env value is literal placeholder ---
+# --- Assertion 13: context7 carries no baked-in credential ---
+# The header must be the literal placeholder (predicate shared with RED-10).
 {
-  env_val="$(jq -r '.mcpServers.context7.env.CONTEXT7_API_KEY' "$copy/.mcp.json" | tr -d '\r')"
-  if [[ "$env_val" == '${CONTEXT7_API_KEY:-}' ]]; then
-    _pass "context7 env.CONTEXT7_API_KEY is literal placeholder '\${CONTEXT7_API_KEY:-}'"
+  if _context7_auth_is_placeholder "$copy/.mcp.json"; then
+    _pass "context7 headers.Authorization is the literal placeholder 'Bearer \${CONTEXT7_API_KEY:-}'"
   else
-    _fail "context7 env placeholder" "expected '\${CONTEXT7_API_KEY:-}', got '$env_val'"
+    _fail "context7 headers.Authorization is the literal placeholder" "got '$(jq -r '.mcpServers.context7.headers.Authorization' "$copy/.mcp.json" | tr -d '\r')'"
+  fi
+}
+
+# --- Assertion 13a: the whole context7 entry is the remote HTTP shape ---
+# Exact comparison: also enforces the absence of command, args and env.
+{
+  expected_entry='{"type":"http","url":"https://mcp.context7.com/mcp","headers":{"Authorization":"Bearer ${CONTEXT7_API_KEY:-}"}}'
+  actual_entry="$(jq -c '.mcpServers.context7' "$copy/.mcp.json" | tr -d '\r')"
+  if [[ "$actual_entry" == "$expected_entry" ]]; then
+    _pass "context7 entry is exactly the remote HTTP definition"
+  else
+    _fail "context7 entry is exactly the remote HTTP definition" "got '$actual_entry'"
   fi
 }
 
@@ -739,22 +763,22 @@ section "[RED-9] Fixture: delete root .mcp.json (Assertion 10's red path, verifi
 }
 
 # ===========================================================================
-# RED PATH CASE 10: Replace context7 env placeholder with fake token
+# RED PATH CASE 10: Bake a fake value into the context7 Authorization header
 # ===========================================================================
-section "[RED-10] Replace context7 env with hardcoded token (should fail placeholder guard)"
+section "[RED-10] Hardcode the context7 Authorization header (should fail placeholder guard)"
 {
   copy="$(make_copy)"
   _verify_copy "$copy"
-  fv=fake-tok-12345
-  jq --arg v "$fv" '.mcpServers.context7.env.CONTEXT7_API_KEY = $v' \
+  fv='Bearer ctx7sk-fixture'
+  jq --arg v "$fv" '.mcpServers.context7.headers.Authorization = $v' \
     "$copy/.mcp.json" > "$copy/.mcp.json.tmp" \
     && mv "$copy/.mcp.json.tmp" "$copy/.mcp.json"
 
-  env_val="$(jq -r '.mcpServers.context7.env.CONTEXT7_API_KEY' "$copy/.mcp.json" | tr -d '\r')"
-  if [[ "$env_val" != '${CONTEXT7_API_KEY:-}' ]]; then
-    _pass "RED-10: context7 env placeholder replaced with hardcoded value (guard broken)"
+  baked="$(jq -r '.mcpServers.context7.headers.Authorization' "$copy/.mcp.json" | tr -d '\r')"
+  if [[ "$baked" == "$fv" ]] && ! _context7_auth_is_placeholder "$copy/.mcp.json"; then
+    _pass "RED-10: context7 hardcoded Authorization header is detected by the guard"
   else
-    _fail "RED-10: placeholder should be replaced" "but it's still the placeholder"
+    _fail "RED-10: context7 hardcoded Authorization header should be detected" "header: $baked"
   fi
 
   rm -rf "$copy"
@@ -957,30 +981,30 @@ section "[RED-19] Fixture: recreate mcp-plugin/.mcp.json (Assertion 2's red path
 }
 
 # ===========================================================================
-# RED PATH CASE 20: Re-pin fetch to carry a version specifier (Assertion 14a's
-#                   red path, verified by red run 2026-09-18)
+# RED PATH CASE 20: Pin code-review-graph to a version specifier (Assertion 14a's
+#                   red path, filter output measured 2026-12-24)
 # ===========================================================================
-section "[RED-20] Fixture: re-pin fetch to carry a version specifier (should fail version-specifier check)"
+section "[RED-20] Fixture: pin code-review-graph to a version specifier (should fail version-specifier check)"
 {
   copy="$(make_copy)"
   _verify_copy "$copy"
   tmp_json="$(mktemp)"
-  jq '.mcpServers.fetch.args = ["mcp-server-fetch==2026.7.10"]' "$copy/.mcp.json" > "$tmp_json" && mv "$tmp_json" "$copy/.mcp.json"
+  jq '.mcpServers["code-review-graph"].args = ["code-review-graph==1.0.0","serve"]' "$copy/.mcp.json" > "$tmp_json" && mv "$tmp_json" "$copy/.mcp.json"
 
-  # Red run recorded: 2026-09-18, mutated .mcpServers.fetch.args to ["mcp-server-fetch==2026.7.10"],
-  # suite exited 1, Assertion 14a failed with "found: fetch: mcp-server-fetch==2026.7.10".
+  # Measured 2026-12-24 on a scratch copy of .mcp.json with these args: the
+  # filter printed "code-review-graph: code-review-graph==1.0.0".
   violation=""
   jq_ok=1
   out="$(jq -r "$MANIFEST_VERSION_SPECIFIER_FILTER" "$copy/.mcp.json" 2>&1)" || {
-    _fail "RED-20: fixture: fetch args now carry a version specifier" "jq error: $out"
+    _fail "RED-20: fixture: code-review-graph args now carry a version specifier" "jq error: $out"
     jq_ok=0
   }
   if (( jq_ok )); then
     [[ -z "$out" ]] || violation="$(printf '%s' "$out" | head -1)"
     if [[ -n "$violation" ]]; then
-      _pass "RED-20: fixture: fetch args now carry a version specifier"
+      _pass "RED-20: fixture: code-review-graph args now carry a version specifier"
     else
-      _fail "RED-20: fixture: fetch args now carry a version specifier" "no version specifier found"
+      _fail "RED-20: fixture: code-review-graph args now carry a version specifier" "no version specifier found"
     fi
   fi
 
@@ -1039,30 +1063,69 @@ section "[RED-22] Fixture: drop --project-from-cwd from serena args (should fail
 }
 
 # ===========================================================================
-# RED PATH CASE 23: Restore the nested default in the filesystem argument
+# RED PATH CASE 23: Add an argument with a nested default to a launcher
 #                   (should be reported by Assertion 14c's real filter)
+# The fixture used the filesystem entry until 5.3.0 removed that server; it
+# now appends the argument to code-review-graph, which still ships.
 # ===========================================================================
-section "[RED-23] Fixture: nest \${...} inside the filesystem default (should fail nested-default check)"
+section "[RED-23] Fixture: nest \${...} inside a code-review-graph argument (should fail nested-default check)"
 {
   copy="$(make_copy)"
   _verify_copy "$copy"
   tmp_json="$(mktemp)"
-  jq '.mcpServers.filesystem.args[-1] = "${MCP_FS_ROOT:-${CLAUDE_PROJECT_DIR}}"' "$copy/.mcp.json" > "$tmp_json" && mv "$tmp_json" "$copy/.mcp.json"
+  jq '.mcpServers["code-review-graph"].args += ["${AF_FIXTURE_ROOT:-${CLAUDE_PROJECT_DIR}}"]' "$copy/.mcp.json" > "$tmp_json" && mv "$tmp_json" "$copy/.mcp.json"
 
   jq_ok=1
   out="$(jq -r "$MANIFEST_NESTED_DEFAULT_FILTER" "$copy/.mcp.json" 2>&1)" || {
-    _fail "RED-23: fixture: nested filesystem default should fail the nested-default check" "jq error: $out"
+    _fail "RED-23: fixture: nested default in a launcher argument should fail the nested-default check" "jq error: $out"
     jq_ok=0
   }
   if (( jq_ok )); then
-    if [[ "$out" == 'filesystem: '*'${MCP_FS_ROOT:-${CLAUDE_PROJECT_DIR}}'* ]]; then
-      _pass "RED-23: fixture: nested filesystem default correctly fails the nested-default check"
+    if [[ "$out" == 'code-review-graph: '*'${AF_FIXTURE_ROOT:-${CLAUDE_PROJECT_DIR}}'* ]]; then
+      _pass "RED-23: fixture: nested default in a launcher argument correctly fails the nested-default check"
     else
-      _fail "RED-23: fixture: nested filesystem default should fail the nested-default check" "violations: $out"
+      _fail "RED-23: fixture: nested default in a launcher argument should fail the nested-default check" "violations: $out"
     fi
   fi
 
   rm -rf "$copy"
+}
+
+# ===========================================================================
+# RED PATH CASE 24: Nest a default inside the context7 header, then its url
+#                   (should be reported by Assertion 14c's real filter)
+# An HTTP entry has no args and no env: its placeholders sit in headers and
+# url, so the filter has to read those fields too.
+# ===========================================================================
+section "[RED-24] Fixture: nest \${...} inside the context7 header and url (should fail nested-default check)"
+{
+  for field in headers url; do
+    copy="$(make_copy)"
+    _verify_copy "$copy"
+    tmp_json="$(mktemp)"
+    if [[ "$field" == headers ]]; then
+      jq '.mcpServers.context7.headers.Authorization = "Bearer ${AF_FIXTURE_KEY:-${AF_FIXTURE_FALLBACK}}"' "$copy/.mcp.json" > "$tmp_json" && mv "$tmp_json" "$copy/.mcp.json"
+      want='context7: Bearer ${AF_FIXTURE_KEY:-${AF_FIXTURE_FALLBACK}}'
+    else
+      jq '.mcpServers.context7.url = "${AF_FIXTURE_URL:-${AF_FIXTURE_FALLBACK}}"' "$copy/.mcp.json" > "$tmp_json" && mv "$tmp_json" "$copy/.mcp.json"
+      want='context7: ${AF_FIXTURE_URL:-${AF_FIXTURE_FALLBACK}}'
+    fi
+
+    jq_ok=1
+    out="$(jq -r "$MANIFEST_NESTED_DEFAULT_FILTER" "$copy/.mcp.json" 2>&1)" || {
+      _fail "RED-24: fixture: nested default in the context7 $field should fail the nested-default check" "jq error: $out"
+      jq_ok=0
+    }
+    if (( jq_ok )); then
+      if [[ "$out" == "$want"* ]]; then
+        _pass "RED-24: fixture: nested default in the context7 $field correctly fails the nested-default check"
+      else
+        _fail "RED-24: fixture: nested default in the context7 $field should fail the nested-default check" "violations: $out"
+      fi
+    fi
+
+    rm -rf "$copy"
+  done
 }
 
 # ===========================================================================

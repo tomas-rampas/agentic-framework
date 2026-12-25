@@ -45,7 +45,7 @@ bash "${CLAUDE_PLUGIN_ROOT:-.}/tests/hooks.test.sh"                     # hook b
 
 - **${CLAUDE_PLUGIN_ROOT}/claude.json**: registry parses, all registered agents resolve to `${CLAUDE_PLUGIN_ROOT}/agents/*.md` files (and vice versa), categories partition the roster
 - **${CLAUDE_PLUGIN_ROOT}/hooks/hooks.json**: valid JSON; its `hooks` block is the canonical hook registration
-- **${CLAUDE_PLUGIN_ROOT}/.mcp.json**: valid JSON; servers are launchable specs (six MCP servers bundled in the plugin)
+- **${CLAUDE_PLUGIN_ROOT}/.mcp.json**: valid JSON; servers are launchable specs (three MCP servers bundled in the plugin: context7, serena, code-review-graph; context7 is a remote HTTP entry)
 
 ```bash
 # Check claude.json structure (expected: matches `ls -1 ${CLAUDE_PLUGIN_ROOT}/agents/*.md | wc -l`)

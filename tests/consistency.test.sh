@@ -867,21 +867,23 @@ section "[26] Agent frontmatter: bad effort / unknown mcpServer / undeclared too
   # agent's own mcpServers list does not declare it.
   copy="$(make_copy)"
   _verify_copy "$copy"
-  victim_md="$(grep -lE '^mcpServers:' "$copy"/agents/*.md \
+  victim_md="$(grep -lE '^tools:.*mcp__context7__' "$copy"/agents/*.md \
                | while IFS= read -r f; do
-                   grep -qE '^tools:' "$f" && ! grep -qE '^mcpServers:.*\bfetch\b' "$f" && printf '%s\n' "$f"
+                   grep -qE '^mcpServers:.*\bcontext7\b' "$f" && printf '%s\n' "$f"
                  done | head -1)"
   if [[ -n "$victim_md" ]]; then
     victim="$(basename "$victim_md" .md)"
-    # BOTH spellings are injected so rule (e) (twin completeness) stays
-    # satisfied and rule (c) is the only rule that can fire.
-    sed -i.bak -E 's/^(tools: .*)$/\1, mcp__fetch__fetch, mcp__plugin_agentic-framework_fetch__fetch/' \
-      "$victim_md" && rm -f "$victim_md.bak"
+    # Only the declaration is removed; the tools: line keeps both spellings, so
+    # rules (b)/(e) stay satisfied and rule (c) is the only rule that can fire.
+    sed -i.bak -E '/^mcpServers:/ s/context7, |, context7//' "$victim_md" && rm -f "$victim_md.bak"
+    if grep -qE '^mcpServers:.*\bcontext7\b' "$victim_md"; then
+      _fail "26c mutation must remove context7 from mcpServers" "$victim still declares it"
+    fi
     run_validate "$copy" 15
     assert_rc_nonzero "validator fails when tools reference an undeclared mcp server"
-    assert_out_contains "reports undeclared-tool-server for $victim" "undeclared-tool-server: $victim -> fetch"
+    assert_out_contains "reports undeclared-tool-server for $victim" "undeclared-tool-server: $victim -> context7"
   else
-    _fail "found an agent with tools: + mcpServers: lacking fetch" "no suitable agents/*.md victim"
+    _fail "found an agent whose tools: and mcpServers: both name context7" "no suitable agents/*.md victim"
   fi
   rm -rf "$copy"
 

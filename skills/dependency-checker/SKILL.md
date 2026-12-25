@@ -1,6 +1,6 @@
 ---
 name: dependency-checker
-description: Verify the framework's toolchain (git, bash, jq, gh, yq, PowerShell 7+, Node.js/npx, uv/uvx, shellcheck, Claude Code CLI) is installed and working — use when setting up the framework, after system updates, or when hooks, validators, MCP servers, or the executor agents fail with "command not found".
+description: Verify the framework's toolchain (git, bash, jq, gh, yq, PowerShell 7+, uv/uvx, shellcheck, Claude Code CLI) is installed and working — use when setting up the framework, after system updates, or when hooks, validators, MCP servers, or the executor agents fail with "command not found".
 ---
 
 # Dependency Checker
@@ -25,8 +25,8 @@ Verify that every external tool this framework actually depends on is installed,
 | gh (GitHub CLI) | The command-line executor agents (bash-expert, powershell-expert): PR/issue/run queries, log grinding, `gh api` reads; must be authenticated |
 | yq (mikefarah v4) | The executor agents: YAML processing and agent-frontmatter extraction (`yq --front-matter=extract`) |
 | PowerShell 7+ (`pwsh`) | **Windows**: installer scripts require pwsh 7, and the hook chain falls back to it (hooks/dispatch.sh runs the POSIX .sh directly when jq is on PATH in Git Bash; .ps1 via pwsh otherwise). **Linux/macOS**: optional — hooks run as POSIX shell; pwsh only needed for the optional .ps1 test suite (`tests/hooks.test.ps1`). |
-| Node.js + npx | The `filesystem`, `context7`, and `sequential-thinking` MCP servers (launched via `npx -y`), which are part of the agentic-framework plugin — needed unless the user has disabled those servers |
-| uv (`uvx`) | The `serena`, `fetch`, and `code-review-graph` MCP servers, which are part of the agentic-framework plugin — needed unless the user has disabled those servers |
+| uv (`uvx`) | The `serena` and `code-review-graph` MCP servers, which are part of the agentic-framework plugin — needed unless the user has disabled those servers. The third bundled server, `context7`, is a remote HTTP entry and needs no local runtime |
+| Node.js + npm (optional) | Not needed to start the bundled MCP servers; Serena needs Node.js and npm for TypeScript/JavaScript projects and downloads its language server from npm |
 | Claude Code CLI | Host runtime that loads the agentic-framework plugin and executes hooks |
 | shellcheck (optional) | Linting `scripts/*.sh`; nice-to-have, nothing hard-fails without it |
 
@@ -61,17 +61,17 @@ Run each probe and classify the result as OK (with version), MISSING, or WRONG V
 - **Windows: REQUIRED** — the installer and the hook fallback need pwsh 7+ (dispatch.sh routes to the .ps1 when jq is missing from Git Bash, and the `||` arm runs it when sh is unavailable; with jq present, hooks run as POSIX .sh and skip pwsh entirely).
 - **Linux/macOS: OPTIONAL** — hooks run as POSIX shell natively; pwsh is only needed if you want to run the .ps1 test suite for verification (for example, in CI when both interpreters are available for equivalence testing).
 
-### Node.js and npx
-- Probes: `node --version` and `npx --version`
-- Pass: Node 18+ (LTS recommended). npx must resolve — the MCP servers are launched as `npx -y <package>`.
-
 ### uv / uvx
 - Probe: `uvx --version` (or `uv --version`)
-- Pass: any recent release. Without it the serena, fetch, and code-review-graph MCP servers silently fail to start.
+- Pass: any recent release. Without it the serena and code-review-graph MCP servers silently fail to start.
+
+### Node.js and npm (optional)
+- Probes: `node --version` and `npm --version`
+- Needed only for Serena on TypeScript/JavaScript projects. If missing and you have no such project, mark OPTIONAL-MISSING, not a failure.
 
 ### Claude Code CLI
 - Probe: `claude --version`
-- Pass: any current release. With the agentic-framework plugin installed, `claude mcp list` should show filesystem, context7, serena, sequential-thinking, fetch, and code-review-graph — they ship with the plugin, so a missing one means a disabled server or a failed launch.
+- Pass: any current release. With the agentic-framework plugin installed, `claude mcp list` should show three plugin servers, context7, serena and code-review-graph — they ship with the plugin, so a missing one means a disabled server or a failed launch.
 
 ### shellcheck (optional)
 - Probe: `shellcheck --version`
@@ -96,20 +96,18 @@ If a smoke check fails while all version probes pass, the problem is configurati
 - gh: `winget install GitHub.cli`, then `gh auth login`
 - yq: `winget install MikeFarah.yq`
 - PowerShell 7: `winget install Microsoft.PowerShell`
-- Node.js: `winget install OpenJS.NodeJS.LTS`
 - uv: `winget install astral-sh.uv` (or `irm https://astral.sh/uv/install.ps1 | iex`)
 - shellcheck: `winget install koalaman.shellcheck`
 - Claude Code: `npm install -g @anthropic-ai/claude-code` or the native installer
 - After installing, restart the terminal (and Claude Code) so PATH changes are picked up. Verify the tool is visible from BOTH pwsh and Git Bash — hooks run under pwsh, validators under bash.
 
 ### macOS
-- `brew install git jq gh yq node uv shellcheck`
+- `brew install git jq gh yq uv shellcheck`
 - `brew install --cask powershell` (provides `pwsh`)
 - Claude Code: `npm install -g @anthropic-ai/claude-code` or the native installer
 
 ### Linux (Debian/Ubuntu)
 - `sudo apt-get install -y git jq shellcheck gh` (gh may need the GitHub CLI apt repo); yq: download the mikefarah binary from GitHub releases (the apt `yq` is the incompatible Python wrapper)
-- Node.js: distro package or NodeSource setup script for a current LTS
 - PowerShell 7: Microsoft package repository (`packages.microsoft.com`), then `sudo apt-get install -y powershell`
 - uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`
 - Claude Code: `npm install -g @anthropic-ai/claude-code` or the native installer
@@ -120,7 +118,7 @@ Present results as a single table: Tool | Status | Version found | Needed by | F
 
 - All required tools OK → framework is fully operational; install the agentic-framework plugin if not already done.
 - Any of git / bash / jq / pwsh missing → validators or hooks WILL fail; list the exact install command for the user's platform.
-- node/npx or uvx missing → core framework works, but the plugin's bundled MCP servers will not start; this is non-blocking if the user has disabled them or does not need them.
+- uvx missing → core framework works, but the bundled serena and code-review-graph MCP servers will not start; this is non-blocking if the user has disabled them or does not need them.
 - gh or yq missing (or gh unauthenticated, or yq is the Python wrapper) → the command-line executor agents degrade: GitHub queries and YAML processing fail; give the platform install command.
 - Only shellcheck missing → note it as optional and move on.
 

@@ -49,8 +49,7 @@ echo "Claude home    : $CLAUDE_HOME"
 command -v git >/dev/null 2>&1 || { echo "ERROR: git is required" >&2; exit 1; }
 command -v jq  >/dev/null 2>&1 || { echo "ERROR: jq is required for settings merging" >&2; exit 1; }
 command -v pwsh >/dev/null 2>&1 || echo "WARNING: pwsh (PowerShell 7+) not found - the hook scripts will not run without it." >&2
-command -v npx >/dev/null 2>&1 || echo "WARNING: npx not found - the filesystem/context7/sequential-thinking MCP servers need Node.js." >&2
-command -v uvx >/dev/null 2>&1 || echo "WARNING: uvx (uv) not found - the serena/fetch/code-review-graph MCP servers need it." >&2
+command -v uvx >/dev/null 2>&1 || echo "WARNING: uvx (uv) not found - the serena and code-review-graph MCP servers need it." >&2
 
 # ── Hooks ──────────────────────────────────────────────────────────────────────
 mkdir -p "$CLAUDE_HOME/hooks"
@@ -89,5 +88,5 @@ echo ""
 echo "Done. Reminders:"
 echo "  - MCP: project-level .mcp.json applies to sessions started in the repo directory."
 echo "    Remove servers you want active from disabledMcpjsonServers in .claude/settings.local.json."
-echo "    Set CONTEXT7_API_KEY / MCP_FS_ROOT per .env.example."
+echo "    Set CONTEXT7_API_KEY per .env.example."
 echo "  - Restart any running Claude Code session to pick up the new hooks."
