@@ -100,7 +100,7 @@ _context7_auth_is_placeholder() {
 # earlier "${" is still unclosed. It covers .args, .command, .url and string
 # .env and .headers values, and prints one "<server>: <value>" line per hit
 # (nothing when clean). .url and .headers are the fields of an HTTP entry,
-# which the manifest has held since 6.0.0; that a nested default is cut short
+# which the manifest has held since 5.3.0; that a nested default is cut short
 # there the same way is assumed from the shared expansion, not probed.
 readonly MANIFEST_NESTED_DEFAULT_FILTER='.mcpServers | to_entries[] | .key as $srv | ((.value.args // []) + [.value.command // empty] + [.value.url // empty] + ((.value.env // {}) | map(.)) + ((.value.headers // {}) | map(.))) | .[] | select(type == "string" and test("\\$\\{[^}]*\\$\\{")) | "\($srv): \(.)"'
 
@@ -1065,7 +1065,7 @@ section "[RED-22] Fixture: drop --project-from-cwd from serena args (should fail
 # ===========================================================================
 # RED PATH CASE 23: Add an argument with a nested default to a launcher
 #                   (should be reported by Assertion 14c's real filter)
-# The fixture used the filesystem entry until 6.0.0 removed that server; it
+# The fixture used the filesystem entry until 5.3.0 removed that server; it
 # now appends the argument to code-review-graph, which still ships.
 # ===========================================================================
 section "[RED-23] Fixture: nest \${...} inside a code-review-graph argument (should fail nested-default check)"

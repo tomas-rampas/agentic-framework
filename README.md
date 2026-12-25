@@ -92,7 +92,7 @@ Its tools return nothing until a graph exists — call `build_or_update_graph_to
 
 ### Removed servers and how to add them back
 
-6.0.0 removes `filesystem`, `sequential-thinking` and `fetch` from the bundle: measured on the maintainer's Windows host in December 2026, the 5.x bundle cost about 1,240 MB of memory in every session, and these three were called twice in 9,735 tool calls over four weeks. Claude Code's built-in Read, Grep, Glob and web tools cover what `filesystem` and `fetch` did.
+5.3.0 removes `filesystem`, `sequential-thinking` and `fetch` from the bundle: measured on the maintainer's Windows host in December 2026, the six-server bundle of 5.2.1 cost about 1,240 MB of memory in every session, and these three were called twice in 9,735 tool calls over four weeks. Claude Code's built-in Read, Grep, Glob and web tools cover what `filesystem` and `fetch` did.
 
 To get one back, add it at user scope. Replace `/path/to/directory` with a directory; the filesystem server requires a path argument. Under Claude Code that argument does not limit the server: Claude Code sends the session's directory as an MCP root, and the server uses that instead of the path argument. At user scope the server can read and write files in every project you open. The first two commands need Node.js (`npx`); the third needs `uv`. `npx -y` and `uvx` are unpinned here, so new upstream code runs with your user privileges in every project; add a version to the package name to pin it.
 
@@ -217,7 +217,7 @@ If you have this framework cloned into `~/.claude`, migrate to the plugin distri
 
 ### Updating the Plugin
 
-**Upgrading from 5.x to 6.0.0 (breaking):**
+**Upgrading to 5.3.0 from 5.2.1 or earlier (breaking):**
 
 - The `filesystem`, `sequential-thinking` and `fetch` servers are no longer bundled, so their plugin tools are gone (see [Removed servers and how to add them back](#removed-servers-and-how-to-add-them-back)).
 - `context7` changes from a local `npx` process to a remote HTTP entry at `https://mcp.context7.com/mcp`. `CONTEXT7_API_KEY` stays optional.
@@ -238,7 +238,7 @@ The same command works from the CLI, prefixed with `claude` instead of `/`. Leav
 Check your own MCP configuration too. Scope precedence is local > project > user > plugin, and the matching differs by level. Across your own three scopes Claude Code matches servers by name and connects the highest-precedence definition once. A plugin's server is matched by endpoint instead: it is dropped only when one of your servers has the same command line or URL, and a server of yours that shares only the name runs beside the plugin's copy (measured 2026-12-24 on Claude Code 2.1.358, at user scope). This cuts both ways.
 
 - A user-scope server in `~/.claude.json` with the same command line or URL as one of the plugin's servers **shadows** the plugin's copy: only yours runs, with your `env` and `headers`. Delete the entry to get the server the plugin ships. A user-scope server that shares only the name (a pinned version, other arguments) shadows nothing and runs beside the plugin's copy; to run your own version alone, also switch the plugin's copy off (`plugin:agentic-framework:<server>` in the `/mcp` panel or in that project's `disabledMcpServers` list, or in `deniedMcpServers` in your user settings for every directory).
-- A stdio `context7` at user scope (from an earlier run of the deprecated installer, or added by hand) does not shadow the plugin's hosted `context7`, because the two have different endpoints: from 6.0.0 both run, the local `npx` process and the hosted entry, each with its own tools. Remove the local one. `/agentic-framework:migrate-legacy` (with `-Apply -RemoveMcp`) removes the framework-shaped legacy copies of five servers: `filesystem`, `context7` (the stdio `npx` shape), `serena`, `sequential-thinking` and `fetch`; user-scope copies of the three removed servers keep starting until you remove them the same way. It does not remove a `code-review-graph` entry or an HTTP `context7` entry; delete those by hand. The `context7` entry that the deprecated installer (`scripts/install.ps1`) writes now holds only `type` and `url`; it has the plugin's URL, so it does shadow the plugin's entry, and it runs without a key. The plugin never touches user-scope servers.
+- A stdio `context7` at user scope (from an earlier run of the deprecated installer, or added by hand) does not shadow the plugin's hosted `context7`, because the two have different endpoints: from 5.3.0 both run, the local `npx` process and the hosted entry, each with its own tools. Remove the local one. `/agentic-framework:migrate-legacy` (with `-Apply -RemoveMcp`) removes the framework-shaped legacy copies of five servers: `filesystem`, `context7` (the stdio `npx` shape), `serena`, `sequential-thinking` and `fetch`; user-scope copies of the three removed servers keep starting until you remove them the same way. It does not remove a `code-review-graph` entry or an HTTP `context7` entry; delete those by hand. The `context7` entry that the deprecated installer (`scripts/install.ps1`) writes now holds only `type` and `url`; it has the plugin's URL, so it does shadow the plugin's entry, and it runs without a key. The plugin never touches user-scope servers.
 - A cloned repository's project `.mcp.json` is one of your own scopes, and a familiar name like `serena` in a project file can be an arbitrary command, which runs beside the plugin's server of that name, not instead of it. Read a project's `.mcp.json` before approving it. This repository's own tracked root `.mcp.json` is exactly such a project-scope config inside a clone.
 
 <!-- intentional: pre-rename marketplace name; do not rename -->
@@ -271,7 +271,7 @@ claude plugin update agentic-framework@agentic-framework
 # Clean up environment variables (optional)
 # Windows PowerShell:
 [Environment]::SetEnvironmentVariable('CONTEXT7_API_KEY', $null, 'User')
-[Environment]::SetEnvironmentVariable('MCP_FS_ROOT', $null, 'User')  # no longer used; clears a value set before 6.0.0
+[Environment]::SetEnvironmentVariable('MCP_FS_ROOT', $null, 'User')  # no longer used; clears a value set before 5.3.0
 
 # macOS/Linux: remove the export lines from ~/.zshrc, ~/.bashrc, or ~/.bash_profile
 # (see the setup command's "To undo" section for the exact lines to remove)
@@ -613,5 +613,5 @@ This project is licensed under the [Apache License 2.0](LICENSE).
 ---
 
 <!-- BEGIN GENERATED: framework-stats -->
-**Built for Claude Code CLI • 21 Specialized Agents • 9 Hook Scripts • 11 Skills • 13 Commands • v6.0.0**
+**Built for Claude Code CLI • 21 Specialized Agents • 9 Hook Scripts • 11 Skills • 13 Commands • v5.3.0**
 <!-- END GENERATED: framework-stats -->
